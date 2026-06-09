@@ -1,0 +1,79 @@
+name: CI - MLflow Training & Docker Build
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'MLProject/**'
+  workflow_dispatch:
+
+env:
+  DOCKER_IMAGE: ${{ secrets.DOCKERHUB_USERNAME }}/heart-failure-prediction
+
+jobs:
+  train-and-build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+
+      - name: Set up Miniconda
+        uses: conda-incubator/setup-miniconda@v3
+        with:
+          auto-update-conda: true
+          python-version: '3.10'
+
+      - name: Install MLflow
+        run: |
+          pip install mlflow pandas numpy scikit-learn matplotlib seaborn
+
+      - name: Run MLflow Project
+        working-directory: MLProject
+        run: |
+          mlflow run . --env-manager=local -P n_estimators=100 -P max_depth=10
+
+      - name: Get latest run ID
+        working-directory: MLProject
+        id: get_run
+        run: |
+          RUN_ID=$(python3 -c "
+          import mlflow
+          client = mlflow.tracking.MlflowClient()
+          experiments = client.search_experiments()
+          runs = client.search_runs(experiment_ids=[e.experiment_id for e in experiments], order_by=['start_time DESC'], max_results=1)
+          print(runs[0].info.run_id)
+          ")
+          echo "RUN_ID=$RUN_ID" >> $GITHUB_OUTPUT
+
+      - name: Upload MLflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: mlflow-artifacts
+          path: MLProject/mlruns/
+
+      - name: Login to Docker Hub
+        if: ${{ secrets.DOCKERHUB_USERNAME != '' }}
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Build Docker Image with MLflow
+        if: ${{ secrets.DOCKERHUB_USERNAME != '' }}
+        working-directory: MLProject
+        run: |
+          mlflow models build-docker \
+            -m "runs:/${{ steps.get_run.outputs.RUN_ID }}/model" \
+            -n "${{ env.DOCKER_IMAGE }}" \
+            --enable-mlserver
+
+      - name: Push Docker Image
+        if: ${{ secrets.DOCKERHUB_USERNAME != '' }}
+        run: |
+          docker push ${{ env.DOCKER_IMAGE }}:latest

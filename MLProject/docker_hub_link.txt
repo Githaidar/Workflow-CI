@@ -1,0 +1,13 @@
+Docker Hub Image: https://hub.docker.com/r/YOUR_DOCKERHUB_USERNAME/heart-failure-prediction
+
+INSTRUKSI untuk push Docker image:
+1. Pastikan Docker sudah terinstall dan login ke Docker Hub:
+   docker login
+
+2. Build Docker image menggunakan MLflow:
+   mlflow models build-docker -m "runs:/<RUN_ID>/model" -n "YOUR_DOCKERHUB_USERNAME/heart-failure-prediction"
+
+3. Push ke Docker Hub:
+   docker push YOUR_DOCKERHUB_USERNAME/heart-failure-prediction
+
+4. Update link di atas dengan username Docker Hub Anda.
